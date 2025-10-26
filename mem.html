@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Cache Mapping Quiz Game</title>
+    <!-- 1. Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the quiz */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .option-card {
+            transition: all 0.2s ease-in-out;
+        }
+        .option-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+        }
+        .option-card.selected {
+            transform: translateY(-2px);
+        }
+        .option-card.correct {
+            background-color: #D1FAE5; /* green-100 */
+            border-color: #10B981; /* green-500 */
+        }
+        .option-card.wrong {
+            background-color: #FEE2E2; /* red-100 */
+            border-color: #EF4444; /* red-500 */
+        }
+        /* Simple pulse for the title */
+        @keyframes pulse-light {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.8; }
+        }
+        .pulse-light {
+            animation: pulse-light 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <div class="bg-white shadow-xl rounded-2xl w-full max-w-3xl overflow-hidden">
+        
+        <!-- Header Section -->
+        <div class="bg-gradient-to-r from-teal-500 to-cyan-600 p-6 text-white">
+            <h1 class="text-3xl font-bold text-center pulse-light">The Cache Mapping Quiz Game 🧩</h1>
+            <p class="text-center text-cyan-50 mt-2">Let's solve the address-splitting puzzle!</p>
+        </div>
+
+        <!-- Specs Section -->
+        <div class="p-6 border-b border-gray-200">
+            <h2 class="text-lg font-semibold text-gray-800 mb-3">Your Computer's Specs:</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+                <div class="bg-teal-50 p-4 rounded-lg">
+                    <span class="block text-sm font-medium text-teal-700">Main Memory</span>
+                    <span class="block text-2xl font-bold text-teal-900">128 Bytes</span>
+                </div>
+                <div class="bg-cyan-50 p-4 rounded-lg">
+                    <span class="block text-sm font-medium text-cyan-700">Cache Memory</span>
+                    <span class="block text-2xl font-bold text-cyan-900">32 Bytes</span>
+                </div>
+                <div class="bg-violet-50 p-4 rounded-lg">
+                    <span class="block text-sm font-medium text-violet-700">Block Size</span>
+                    <span class="block text-2xl font-bold text-violet-900">8 Bytes</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quiz Area -->
+        <div id="quiz-container" class="p-6 sm:p-8">
+            <div id="progress-bar" class="mb-4">
+                <span id="progress-text" class="text-sm font-medium text-gray-600">Question 1 of 17</span>
+                <div class="w-full bg-gray-200 rounded-full h-2.5 mt-1">
+                    <div id="progress-inner" class="bg-teal-500 h-2.5 rounded-full" style="width: 5.8%"></div>
+                </div>
+            </div>
+            
+            <div id="quiz-area">
+                <!-- Questions will be dynamically loaded here -->
+            </div>
+
+            <div id="result-message" class="mt-6 text-xl font-semibold text-center h-12">
+                <!-- "Correct!" or "Wrong!" messages appear here -->
+            </div>
+
+            <div id="button-container" class="mt-8 flex justify-between">
+                <button id="prev-button" class="w-1/3 bg-gray-300 text-gray-700 font-bold py-3 px-6 rounded-lg shadow-md hover:bg-gray-400 transition-all duration-200 text-lg">
+                    Previous
+                </button>
+                <button id="next-button" class="w-1/2 bg-teal-500 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-teal-600 transition-all duration-200 text-lg">
+                    Next Question
+                </button>
+            </div>
+        </div>
+
+        <!-- Summary Screen -->
+        <div id="summary-screen" class="p-8 sm:p-12 text-center hidden">
+            <h2 class="text-4xl font-bold text-gray-800 mb-4">Quiz Complete!</h2>
+            <div id="final-score-text">
+                <!-- Summary message will be injected here -->
+            </div>
+            <div id="final-score" class="text-7xl font-extrabold text-teal-500 mb-8">
+                10/17
+            </div>
+            <button id="restart-button" class="w-full sm:w-auto bg-teal-500 text-white font-bold py-3 px-10 rounded-lg shadow-md hover:bg-teal-600 transition-all duration-200 text-lg">
+                Play Again?
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- Quiz Data ---
+        // All answers are calculated from the specs:
+        // Main Memory: 128B = 2^7 -> 7 total address bits
+        // Block Size: 8B = 2^3 -> 3 byte offset bits
+        // Indexing Bits: 7 - 3 = 4 bits
+        //
+        // Cache Size: 32B. Lines = 32B / 8B = 4 lines
+        //
+        // Direct Mapping: 4 lines = 2^2 -> 2 line bits. Tag = 4 - 2 = 2 bits. | T(2) | L(2) | O(3) |
+        // 2-Way Set: 4 lines / 2-way = 2 sets. 2 sets = 2^1 -> 1 set bit. Tag = 4 - 1 = 3 bits. | T(3) | S(1) | O(3) |
+        // Fully Assoc: 4 lines / 4-way = 1 set. 1 set = 2^0 -> 0 set bits. Tag = 4 - 0 = 4 bits. | T(4) | O(3) |
+        
+        const quizData = [
+            {
+                question: "How many total bits do we need for the Physical Address? (Hint: Main Memory is 128 Bytes)",
+                options: [
+                    { answer: "5 bits", correct: false, explanation: "128 is 2^7, so we need 7 bits to address every byte." },
+                    { answer: "6 bits", correct: false, explanation: "128 is 2^7, so we need 7 bits to address every byte." },
+                    { answer: "7 bits", correct: true, explanation: "Correct! 128 = 2^7, so we need 7 bits." },
+                    { answer: "8 bits", correct: false, explanation: "128 is 2^7, so we need 7 bits to address every byte." }
+                ]
+            },
+            {
+                question: "How many bits do we need for the Byte Offset? (Hint: Block Size is 8 Bytes)",
+                options: [
+                    { answer: "2 bits", correct: false, explanation: "8 is 2^3, so we need 3 bits to select one of the 8 bytes." },
+                    { answer: "3 bits", correct: true, explanation: "Correct! 8 = 2^3, so we need 3 bits." },
+                    { answer: "4 bits", correct: false, explanation: "8 is 2^3, so we need 3 bits to select one of the 8 bytes." },
+                    { answer: "8 bits", correct: false, explanation: "8 is 2^3, so we need 3 bits to select one of the 8 bytes." }
+                ]
+            },
+            {
+                question: "How many total Cache Lines are in our Cache? (Hint: Cache Size / Block Size)",
+                options: [
+                    { answer: "2 lines", correct: false, explanation: "It's 32 Bytes / 8 Bytes = 4 lines." },
+                    { answer: "4 lines", correct: true, explanation: "Correct! 32 Bytes / 8 Bytes = 4 lines." },
+                    { answer: "8 lines", correct: false, explanation: "It's 32 Bytes / 8 Bytes = 4 lines." },
+                    { answer: "16 lines", correct: false, explanation: "It's 32 Bytes / 8 Bytes = 4 lines." }
+                ]
+            },
+            {
+                question: "For DIRECT MAPPING, how many bits do we need for the 'Cache Line Number'?",
+                options: [
+                    { answer: "1 bit", correct: false, explanation: "We have 4 lines. 4 = 2^2, so we need 2 bits." },
+                    { answer: "2 bits", correct: true, explanation: "Correct! We have 4 lines, and 2^2 = 4." },
+                    { answer: "3 bits", correct: false, explanation: "We have 4 lines. 4 = 2^2, so we need 2 bits." },
+                    { answer: "4 bits", correct: false, explanation: "We have 4 lines. 4 = 2^2, so we need 2 bits." }
+                ]
+            },
+            {
+                question: "For DIRECT MAPPING, how many bits are left for the 'Tag'? (Hint: Total Bits - Line Bits - Offset Bits)",
+                options: [
+                    { answer: "1 bit", correct: false, explanation: "Total (7) - Offset (3) - Line (2) = 2 bits." },
+                    { answer: "2 bits", correct: true, explanation: "Correct! 7 total bits - 3 offset bits - 2 line bits = 2 tag bits." },
+                    { answer: "3 bits", correct: false, explanation: "Total (7) - Offset (3) - Line (2) = 2 bits." },
+                    { answer: "4 bits", correct: false, explanation: "Total (7) - Offset (3) - Line (2) = 2 bits." }
+                ]
+            },
+            {
+                question: "PRACTICE: For DIRECT MAPPING, which Cache Line would Main Memory Block 4 map to? (Hint: Block 4 starts at address 32)",
+                options: [
+                    { answer: "Cache Line 0", correct: true, explanation: "Correct! Address 32 is `0100000`. The line bits are `00` (from `[01|00|000]`), which is Line 0." },
+                    { answer: "Cache Line 1", correct: false, explanation: "Address 32 is `0100000`. The line bits are `00` (from `[01|00|000]`), which is Line 0." },
+                    { answer: "Cache Line 2", correct: false, explanation: "Address 32 is `0100000`. The line bits are `00` (from `[01|00|000]`), which is Line 0." },
+                    { answer: "Cache Line 3", correct: false, explanation: "Address 32 is `0100000`. The line bits are `00` (from `[01|00|000]`), which is Line 0." }
+                ]
+            },
+            {
+                question: "PRACTICE: For DIRECT MAPPING, what would the 'Tag' be for Main Memory Block 4? (Hint: Address 32)",
+                options: [
+                    { answer: "00", correct: false, explanation: "Address 32 is `0100000`. The address is split `[01|00|000]`. The tag is the first 2 bits: `01`." },
+                    { answer: "01", correct: true, explanation: "Correct! Address 32 is `0100000`. The split is `[01|00|000]`. The tag is `01`." },
+                    { answer: "10", correct: false, explanation: "Address 32 is `0100000`. The address is split `[01|00|000]`. The tag is the first 2 bits: `01`." },
+                    { answer: "0100", correct: false, explanation: "Address 32 is `0100000`. The address is split `[01|00|000]`. The tag is the first 2 bits: `01`." }
+                ]
+            },
+            {
+                question: "For 2-WAY SET-ASSOCIATIVE, how many Sets do we have? (Hint: Total Lines / Associativity)",
+                options: [
+                    { answer: "1 set", correct: false, explanation: "We have 4 lines, so 4 lines / 2-way = 2 sets." },
+                    { answer: "2 sets", correct: true, explanation: "Correct! 4 total lines / 2-way = 2 sets." },
+                    { answer: "4 sets", correct: false, explanation: "We have 4 lines, so 4 lines / 2-way = 2 sets." },
+                    { answer: "8 sets", correct: false, explanation: "We have 4 lines, so 4 lines / 2-way = 2 sets." }
+                ]
+            },
+            {
+                question: "For 2-WAY SET-ASSOCIATIVE, how many bits do we need for the 'Set Number'?",
+                options: [
+                    { answer: "1 bit", correct: true, explanation: "Correct! We have 2 sets, and 2^1 = 2." },
+                    { answer: "2 bits", correct: false, explanation: "We have 2 sets. 2 = 2^1, so we need 1 bit." },
+                    { answer: "3 bits", correct: false, explanation: "We have 2 sets. 2 = 2^1, so we need 1 bit." },
+                    { answer: "4 bits", correct: false, explanation: "We have 2 sets. 2 = 2^1, so we need 1 bit." }
+                ]
+            },
+            {
+                question: "For 2-WAY SET-ASSOCIATIVE, how many bits are left for the 'Tag'?",
+                options: [
+                    { answer: "1 bit", correct: false, explanation: "Total (7) - Offset (3) - Set (1) = 3 bits." },
+                    { answer: "2 bits", correct: false, explanation: "Total (7) - Offset (3) - Set (1) = 3 bits." },
+                    { answer: "3 bits", correct: true, explanation: "Correct! 7 total bits - 3 offset bits - 1 set bit = 3 tag bits." },
+                    { answer: "4 bits", correct: false, explanation: "Total (7) - Offset (3) - Set (1) = 3 bits." }
+                ]
+            },
+            {
+                question: "PRACTICE: For 2-WAY SET-ASSOCIATIVE, which Set would Main Memory Block 4 map to? (Hint: Address 32)",
+                options: [
+                    { answer: "Set 0", correct: true, explanation: "Correct! Address 32 is `0100000`. The set bit is `0` (from `[010|0|000]`), which is Set 0." },
+                    { answer: "Set 1", correct: false, explanation: "Address 32 is `0100000`. The set bit is `0` (from `[010|0|000]`), which is Set 0." }
+                ]
+            },
+            {
+                question: "PRACTICE: For 2-WAY SET-ASSOCIATIVE, what would the 'Tag' be for Main Memory Block 4? (Hint: Address 32)",
+                options: [
+                    { answer: "01", correct: false, explanation: "Address 32 is `0100000`. The split is `[010|0|000]`. The tag is the first 3 bits: `010`." },
+                    { answer: "100", correct: false, explanation: "Address 32 is `0100000`. The split is `[010|0|000]`. The tag is the first 3 bits: `010`." },
+                    { answer: "010", correct: true, explanation: "Correct! Address 32 is `0100000`. The split is `[010|0|000]`. The tag is `010`." },
+                    { answer: "0100", correct: false, explanation: "Address 32 is `0100000`. The split is `[010|0|000]`. The tag is the first 3 bits: `010`." }
+                ]
+            },
+            {
+                question: "For FULLY ASSOCIATIVE, how many bits do we need for the 'Tag'?",
+                options: [
+                    { answer: "2 bits", correct: false, explanation: "It's fully associative, so there are 0 set/line bits. Tag = Total (7) - Offset (3) = 4 bits." },
+                    { answer: "3 bits", correct: false, explanation: "It's fully associative, so there are 0 set/line bits. Tag = Total (7) - Offset (3) = 4 bits." },
+                    { answer: "4 bits", correct: true, explanation: "Correct! 7 total bits - 3 offset bits = 4 tag bits." },
+                    { answer: "7 bits", correct: false, explanation: "It's fully associative, so there are 0 set/line bits. Tag = Total (7) - Offset (3) = 4 bits." }
+                ]
+            },
+            {
+                question: "PRACTICE: For FULLY ASSOCIATIVE, what would the 'Tag' be for Main Memory Block 4? (Hint: Address 32)",
+                options: [
+                    { answer: "010", correct: false, explanation: "Address 32 is `0100000`. The offset is `000`. The tag is the rest: `0100`." },
+                    { answer: "0100", correct: true, explanation: "Correct! Address 32 is `0100000`. The tag bits are `0100` (from `[0100|000]`)" },
+                    { answer: "00", correct: false, explanation: "Address 32 is `0100000`. The offset is `000`. The tag is the rest: `0100`." },
+                    { answer: "100", correct: false, explanation: "Address 32 is `0100000`. The offset is `000`. The tag is the rest: `0100`." }
+                ]
+            },
+            {
+                question: "Which mapping technique has the LONGEST Tag (and is most complex to check)?",
+                options: [
+                    { answer: "Direct Mapping", correct: false, explanation: "Direct Mapping had the *shortest* tag (2 bits). Fully Associative had the longest (4 bits)." },
+                    { answer: "2-Way Set-Associative", correct: false, explanation: "Fully Associative had the longest tag (4 bits)." },
+                    { answer: "Fully Associative", correct: true, explanation: "Correct! Its tag was 4 bits, the longest of the three." }
+                ]
+            },
+            {
+                question: "Which mapping technique is the most FLEXIBLE (a block can go in the most places)?",
+                options: [
+                    { answer: "Direct Mapping", correct: false, explanation: "Direct Mapping is the *least* flexible (a block has only 1 choice)." },
+                    { answer: "2-Way Set-Associative", correct: false, explanation: "Fully Associative is the *most* flexible (a block can go anywhere)." },
+                    { answer: "Fully Associative", correct: true, explanation: "Correct! A block can go into any available cache line." }
+                ]
+            },
+            {
+                question: "Which mapping might have a 'conflict miss' (a miss even when other lines are empty)?",
+                options: [
+                    { answer: "Direct Mapping", correct: true, explanation: "Correct! Two blocks might compete for the same *one* line, even if others are free." },
+                    { answer: "Fully Associative", correct: false, explanation: "This is not possible in Fully Associative, as a block can use any empty line." },
+                    { answer: "Both", correct: false, explanation: "Only Direct Mapping has this specific problem." }
+                ]
+            },
+        ];
+
+        // --- DOM Elements ---
+        const quizArea = document.getElementById('quiz-area');
+        const resultMessage = document.getElementById('result-message');
+        const nextButton = document.getElementById('next-button');
+        const prevButton = document.getElementById('prev-button');
+        const buttonContainer = document.getElementById('button-container');
+        const progressText = document.getElementById('progress-text');
+        const progressInner = document.getElementById('progress-inner');
+        const summaryScreen = document.getElementById('summary-screen');
+        const quizContainer = document.getElementById('quiz-container');
+        const finalScore = document.getElementById('final-score');
+        const finalScoreText = document.getElementById('final-score-text');
+        const restartButton = document.getElementById('restart-button');
+
+        // --- State Variables ---
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let selectedAnswerElement = null;
+
+        // --- Functions ---
+        
+        /**
+         * Loads the current question into the DOM
+         */
+        function loadQuestion() {
+            // Clear previous question
+            quizArea.innerHTML = '';
+            resultMessage.innerHTML = '';
+            resultMessage.className = 'mt-6 text-xl font-semibold text-center h-12';
+            selectedAnswerElement = null;
+
+            // Update progress
+            const questionNumber = currentQuestionIndex + 1;
+            const totalQuestions = quizData.length;
+            progressText.textContent = `Question ${questionNumber} of ${totalQuestions}`;
+            progressInner.style.width = `${(questionNumber / totalQuestions) * 100}%`;
+
+            // Get current question data
+            const question = quizData[currentQuestionIndex];
+
+            // Create question text
+            const questionText = document.createElement('h2');
+            questionText.className = 'text-2xl font-bold text-gray-900 mb-6';
+            questionText.textContent = question.question;
+            quizArea.appendChild(questionText);
+
+            // Create options container
+            const optionsGrid = document.createElement('div');
+            optionsGrid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-4';
+            quizArea.appendChild(optionsGrid);
+
+            // Create and append options
+            question.options.forEach(option => {
+                const optionCard = document.createElement('div');
+                optionCard.className = 'option-card bg-white p-5 rounded-lg border-2 border-gray-300 cursor-pointer shadow-sm';
+                optionCard.textContent = option.answer;
+                optionCard.dataset.correct = option.correct;
+                optionCard.dataset.explanation = option.explanation;
+                
+                optionCard.addEventListener('click', handleAnswerClick);
+                optionsGrid.appendChild(optionCard);
+            });
+            
+            // Update button states
+            if (currentQuestionIndex === 0) {
+                prevButton.disabled = true;
+                prevButton.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                prevButton.disabled = false;
+                prevButton.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+
+            if (currentQuestionIndex === totalQuestions - 1) {
+                nextButton.textContent = 'Finish Quiz';
+            } else {
+                nextButton.textContent = 'Next Question';
+            }
+        }
+
+        /**
+         * Handles the user clicking an answer
+         */
+        function handleAnswerClick(event) {
+            // Prevent clicking again
+            if (selectedAnswerElement) return;
+
+            selectedAnswerElement = event.target;
+            const isCorrect = selectedAnswerElement.dataset.correct === 'true';
+            const explanation = selectedAnswerElement.dataset.explanation;
+
+            // Stop all other options from being clickable
+            document.querySelectorAll('.option-card').forEach(card => {
+                card.style.pointerEvents = 'none';
+            });
+
+            if (isCorrect) {
+                // Handle correct answer
+                score++;
+                selectedAnswerElement.classList.add('correct');
+                resultMessage.textContent = 'Correct! 🎉';
+                resultMessage.classList.add('text-green-600');
+            } else {
+                // Handle wrong answer
+                selectedAnswerElement.classList.add('wrong');
+                resultMessage.innerHTML = `Not quite... <span class="block text-base font-normal text-gray-600 mt-1">${explanation}</span>`;
+                resultMessage.classList.add('text-red-600');
+                
+                // Highlight the correct answer
+                const correctOption = document.querySelector('.option-card[data-correct="true"]');
+                if (correctOption) {
+                    correctOption.classList.add('correct');
+                }
+            }
+        }
+
+        /**
+         * Handles the Next Button click
+         */
+        function handleNextClick() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex < quizData.length) {
+                loadQuestion();
+            } else {
+                showSummary();
+            }
+        }
+        
+        /**
+         * Handles the Previous Button click
+         */
+        function handlePrevClick() {
+            if (currentQuestionIndex > 0) {
+                currentQuestionIndex--;
+                loadQuestion();
+            }
+        }
+
+        /**
+         * Displays the final score summary
+         */
+        function showSummary() {
+            quizContainer.classList.add('hidden');
+            summaryScreen.classList.remove('hidden');
+            buttonContainer.classList.add('hidden');
+            
+            finalScore.textContent = `${score}/${quizData.length}`;
+            
+            // Add a fun message based on score
+            const scorePercentage = (score / quizData.length) * 100;
+            const scoreMessage = document.createElement('p');
+            scoreMessage.className = 'text-xl text-gray-600 mb-6';
+            if (scorePercentage === 100) {
+                scoreMessage.textContent = "Perfect score! You're a cache wizard! 🧙‍♂️";
+            } else if (scorePercentage >= 75) {
+                scoreMessage.textContent = "Great job! You really know your stuff.";
+            } else if (scorePercentage >= 50) {
+                scoreMessage.textContent = "Good work! A little more review and you'll be an expert.";
+            } else {
+                scoreMessage.textContent = "Nice try! This is tricky stuff. Give it another go!";
+            }
+            // Insert the message before the score
+            finalScoreText.innerHTML = ''; // Clear previous
+            finalScoreText.appendChild(scoreMessage);
+        }
+
+        // --- Event Listeners ---
+        nextButton.addEventListener('click', handleNextClick);
+        prevButton.addEventListener('click', handlePrevClick);
+        restartButton.addEventListener('click', () => {
+            // Simple reset
+            location.reload();
+        });
+
+        // --- Initial Load ---
+        document.addEventListener('DOMContentLoaded', loadQuestion);
+    </script>
+</body>
+</html>
+
